@@ -1,5 +1,7 @@
 # Customer Churn Prediction and Retention System
 
+**Live demo:** https://customer-churn-retention-91h1.onrender.com
+
 Finds which telecom customers are likely to leave, why, and whom to contact first.
 SQL analysis, a scikit-learn model, a FastAPI backend and a web dashboard.
 
