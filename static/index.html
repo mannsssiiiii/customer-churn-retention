@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Churn Retention</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#f4f6f8;color:#1c2630;margin:0;padding:16px}main{max-width:1000px;margin:auto}
+section{background:#fff;border-radius:10px;padding:16px;margin:12px 0;overflow-x:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.kpi b{display:block;font-size:28px}
+.bar{height:10px;background:#d9534f;border-radius:5px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-bottom:1px solid #e3e7eb}
+select,input,button{padding:8px;width:100%;box-sizing:border-box}label{font-size:13px}
+</style>
+<main><h1>Customer Retention Dashboard</h1>
+<div class="grid"><label>Contract<select id="fc"></select></label><label>Internet<select id="fi"></select></label></div>
+<section class="grid kpi"><div>Customers<b id="k1"></b></div><div>Churn rate<b id="k2"></b></div><div>Monthly revenue lost<b id="k3"></b></div></section>
+<div class="grid" id="segments"></div>
+<section><h2>Contact these customers first</h2><table id="risk"></table></section>
+<section><h2>Predict churn risk</h2><form id="form" class="grid"></form><h3 id="result"></h3></section></main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
+const get = async u => (await fetch(u)).json();
+const tr = (cells, tag = "td") => { const r = el("tr"); r.append(...cells.map(c => el(tag, c))); return r; };
+async function refresh() {
+  const q = new URLSearchParams({contract: $("fc").value, internet: $("fi").value});
+  const [s, risk] = await Promise.all([get("/api/summary?" + q), get("/api/at-risk?" + q)]);
+  $("k1").textContent = s.customers.toLocaleString(); $("k2").textContent = s.churn_pct + "%";
+  $("k3").textContent = "$" + s.revenue_lost.toLocaleString();
+  $("segments").replaceChildren(...Object.entries(s.segments).map(([name, rows]) => {
+    const box = el("section"); box.append(el("h3", "Churn by " + name));
+    rows.forEach(x => { const bar = el("div"); bar.className = "bar"; bar.style.width = x.churn_pct + "%";
+      box.append(el("p", `${x.name}: ${x.churn_pct}% ($${x.revenue_lost.toLocaleString()} lost)`), bar); });
+    return box; }));
+  $("risk").replaceChildren(tr(["Customer", "Risk", "Monthly", "Contract", "Tenure"], "th"),
+    ...risk.map(c => tr([c.id, Math.round(c.risk * 100) + "%", "$" + c.monthly, c.contract, c.tenure + " mo"])));
+}
+(async () => {
+  const opts = await get("/api/options");
+  const fill = (s, values) => values.forEach(v => { const o = el("option", v === "" ? "All" : v); o.value = v; s.append(o); });
+  fill($("fc"), ["", ...opts.Contract]); fill($("fi"), ["", ...opts.InternetService]);
+  const add = (name, input) => { const l = el("label", name); input.name = name; input.required = true; l.append(input); $("form").append(l); };
+  [["tenure", 3], ["MonthlyCharges", 85]].forEach(([n, v]) => { const i = el("input"); i.type = "number"; i.step = "any"; i.value = v; add(n, i); });
+  Object.entries(opts).forEach(([n, values]) => { const s = el("select"); fill(s, values); add(n, s); });
+  $("form").append(el("button", "Predict"));
+  $("fc").onchange = $("fi").onchange = refresh;
+  $("form").onsubmit = async e => { e.preventDefault();
+    const body = Object.fromEntries(new FormData($("form")));
+    const r = await fetch("/api/predict", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const d = await r.json();
+    $("result").textContent = r.ok ? `Churn risk ${Math.round(d.risk * 100)}%. Pushing it up: ${d.reasons.join(", ") || "nothing notable"}` : "Check the input values.";
+  };
+  refresh();
+})();
+</script>
